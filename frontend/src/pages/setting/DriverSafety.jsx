@@ -8,6 +8,12 @@ import {
   Loader2, MapPin, ArrowLeft, X
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import {
+  isAndroidWebView,
+  requestAndroidPermission,
+  syncAndroidPermissionPref,
+  checkAndroidPermission
+} from '../../utils/androidPermissions';
 
 const DriverSafety = () => {
   const navigate = useNavigate();
@@ -23,23 +29,35 @@ const DriverSafety = () => {
   const [hwStatus, setHwStatus] = useState({ gps: false, mic: false });
 
   // --- HARDWARE DIAGNOSTIC ---
-  const checkHardwarePermissions = async () => {
+  const checkHardwarePermissions = useCallback(async () => {
     const status = { gps: false, mic: false };
     try {
-      if (navigator.permissions && navigator.permissions.query) {
-        const gpsRes = await navigator.permissions.query({ name: 'geolocation' }).catch(() => null);
-        status.gps = gpsRes?.state === 'granted';
-        
-        const micRes = await navigator.permissions.query({ name: 'microphone' }).catch(() => null);
-        status.mic = micRes?.state === 'granted';
-      } else {
-        status.gps = !!navigator.geolocation;
+      if (isAndroidWebView()) {
+        const nativeGps = checkAndroidPermission('location');
+        const nativeMic = checkAndroidPermission('microphone');
+        if (nativeGps !== null) status.gps = nativeGps;
+        if (nativeMic !== null) status.mic = nativeMic;
+      }
+
+      if (!status.gps || !status.mic) {
+        if (navigator.permissions && navigator.permissions.query) {
+          if (!status.gps) {
+            const gpsRes = await navigator.permissions.query({ name: 'geolocation' }).catch(() => null);
+            status.gps = gpsRes?.state === 'granted';
+          }
+          if (!status.mic) {
+            const micRes = await navigator.permissions.query({ name: 'microphone' }).catch(() => null);
+            status.mic = micRes?.state === 'granted';
+          }
+        } else if (!status.gps) {
+          status.gps = !!navigator.geolocation;
+        }
       }
     } catch (e) { 
         console.log("Permission API check bypassed"); 
     }
     setHwStatus(status);
-  };
+  }, []);
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);
@@ -65,11 +83,28 @@ const DriverSafety = () => {
 
   useEffect(() => { 
     fetchData(); 
-  }, [fetchData]);
+    const prevCallback = window.onAndroidPermissionResult;
+    window.onAndroidPermissionResult = (granted) => {
+      checkHardwarePermissions();
+      if (typeof prevCallback === 'function') prevCallback(granted);
+    };
+    const handleFocus = () => checkHardwarePermissions();
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      window.onAndroidPermissionResult = prevCallback;
+    };
+  }, [fetchData, checkHardwarePermissions]);
 
   // --- MIC PERMISSION ---
   const requestMicPermission = async () => {
     try {
+      if (isAndroidWebView()) {
+        const granted = checkAndroidPermission('microphone');
+        if (!granted) {
+          requestAndroidPermission('microphone');
+        }
+      }
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           toast.error("Mic hardware not detected");
           return false;
@@ -79,12 +114,37 @@ const DriverSafety = () => {
       setHwStatus(prev => ({...prev, mic: true}));
       return true;
     } catch (err) {
+      if (isAndroidWebView()) {
+        requestAndroidPermission('microphone');
+      }
       toast.error("Microphone access denied.");
       return false;
     }
   };
 
   // --- 🔥 ONE-CLICK SOS TRIGGER LOGIC ---
+  const dispatchPanicCoords = async (latitude, longitude, loadId) => {
+    try {
+      if (latitude == null || longitude == null) {
+        throw new Error("Precise location unavailable");
+      }
+
+      const { data } = await authAxios.post('/driver/panic/trigger', { 
+          latitude: parseFloat(latitude), 
+          longitude: parseFloat(longitude) 
+      });
+
+      if (data.success) {
+          toast.success("SOS DISPATCHED TO ALL CONTACTS!", { id: loadId });
+      }
+    } catch (err) {
+      const errMsg = err.response?.data?.message || err.message || "SOS Failed";
+      toast.error(errMsg, { id: loadId });
+    } finally {
+      setIsPanicLoading(false);
+    }
+  };
+
   const handlePanicTrigger = async () => {
     if (isPanicLoading) return; // Prevent multiple clicks
 
@@ -98,43 +158,31 @@ const DriverSafety = () => {
     }
 
     navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const { latitude, longitude } = pos.coords;
-
-          // ✅ Fix: Check for null/undefined (0 is a valid coordinate)
-          if (latitude == null || longitude == null) {
-            throw new Error("Precise location unavailable");
-          }
-
-          const { data } = await authAxios.post('/driver/panic/trigger', { 
-              latitude: parseFloat(latitude), 
-              longitude: parseFloat(longitude) 
-          });
-
-          if (data.success) {
-              toast.success("SOS DISPATCHED TO ALL CONTACTS!", { id: loadId });
-          }
-        } catch (err) {
-          const errMsg = err.response?.data?.message || err.message || "SOS Failed";
-          toast.error(errMsg, { id: loadId });
-        } finally {
-          setIsPanicLoading(false);
-        }
-      }, 
+      (pos) => dispatchPanicCoords(pos.coords.latitude, pos.coords.longitude, loadId), 
       (err) => {
-        // Detailed GPS Error feedback
-        let msg = "GPS Required. Enable location.";
-        if (err.code === 1) msg = "Location Permission Denied";
-        if (err.code === 3) msg = "GPS Timeout. Try again.";
-        
-        toast.error(msg, { id: loadId });
-        setIsPanicLoading(false);
+        if (err.code === 1 && isAndroidWebView()) {
+          requestAndroidPermission('location');
+          toast.error("Location Permission Required. Please allow Gosafey.", { id: loadId });
+          setIsPanicLoading(false);
+          return;
+        }
+        // Fallback to network/cached location so SOS never fails indoors
+        navigator.geolocation.getCurrentPosition(
+          (fallbackPos) => dispatchPanicCoords(fallbackPos.coords.latitude, fallbackPos.coords.longitude, loadId),
+          (fallbackErr) => {
+            let msg = "GPS Required. Enable location.";
+            if (fallbackErr.code === 1) msg = "Location Permission Denied";
+            if (fallbackErr.code === 3) msg = "GPS Timeout. Try again.";
+            toast.error(msg, { id: loadId });
+            setIsPanicLoading(false);
+          },
+          { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+        );
       }, 
       { 
         enableHighAccuracy: true, 
-        timeout: 15000, // Wait up to 15s for high accuracy GPS
-        maximumAge: 0   // Don't use cached location
+        timeout: 10000,
+        maximumAge: 0
       }
     );
   };
@@ -144,9 +192,12 @@ const DriverSafety = () => {
     if (!settings) return;
     const currentVal = settings[field];
     
-    if (field === 'audioRecordingEnabled' && !currentVal) {
-      const hasMic = await requestMicPermission();
-      if (!hasMic) return;
+    if (field === 'audioRecordingEnabled') {
+      if (!currentVal) {
+        const hasMic = await requestMicPermission();
+        if (!hasMic) return;
+      }
+      syncAndroidPermissionPref('microphone', !currentVal);
     }
 
     try {
@@ -220,14 +271,25 @@ const DriverSafety = () => {
                 </button>
             </div>
             <div className="grid grid-cols-2 gap-4">
-                <div className={`p-4 rounded-3xl border flex items-center gap-3 ${hwStatus.gps ? 'bg-emerald-50 border-emerald-100 text-emerald-600' : 'bg-red-50 border-red-100 text-red-600'}`}>
+                <button
+                    type="button"
+                    onClick={() => {
+                      if (isAndroidWebView()) requestAndroidPermission('location');
+                      checkHardwarePermissions();
+                    }}
+                    className={`p-4 rounded-3xl border flex items-center gap-3 text-left transition active:scale-95 ${hwStatus.gps ? 'bg-emerald-50 border-emerald-100 text-emerald-600' : 'bg-red-50 border-red-100 text-red-600'}`}
+                >
                     <MapPin size={18} />
                     <span className="text-[10px] font-black uppercase">{hwStatus.gps ? 'GPS ACTIVE' : 'GPS OFF'}</span>
-                </div>
-                <div className={`p-4 rounded-3xl border flex items-center gap-3 ${hwStatus.mic ? 'bg-emerald-50 border-emerald-100 text-emerald-600' : 'bg-red-50 border-red-100 text-red-600'}`}>
+                </button>
+                <button
+                    type="button"
+                    onClick={requestMicPermission}
+                    className={`p-4 rounded-3xl border flex items-center gap-3 text-left transition active:scale-95 ${hwStatus.mic ? 'bg-emerald-50 border-emerald-100 text-emerald-600' : 'bg-red-50 border-red-100 text-red-600'}`}
+                >
                     <Mic size={18} />
                     <span className="text-[10px] font-black uppercase">{hwStatus.mic ? 'MIC READY' : 'MIC OFF'}</span>
-                </div>
+                </button>
             </div>
         </div>
 
@@ -283,8 +345,14 @@ const DriverSafety = () => {
                 />
                 <SafetyToggle 
                     icon={Bell} label="Push Notifications" 
-                    isActive={typeof Notification !== 'undefined' && Notification.permission === 'granted'}
-                    onToggle={() => Notification.requestPermission()}
+                    isActive={isAndroidWebView() ? Boolean(checkAndroidPermission('notifications')) : (typeof Notification !== 'undefined' && Notification.permission === 'granted')}
+                    onToggle={() => {
+                      if (isAndroidWebView()) {
+                        requestAndroidPermission('notifications');
+                      } else if (typeof Notification !== 'undefined') {
+                        Notification.requestPermission();
+                      }
+                    }}
                     noBorder
                 />
             </div>

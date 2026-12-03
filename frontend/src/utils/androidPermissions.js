@@ -62,3 +62,14 @@ export const syncAndroidPermissionPref = (type, enabled) => {
   }
   return false;
 };
+
+export const checkAndroidPermission = (type) => {
+  try {
+    if (window.AndroidInterface && typeof window.AndroidInterface.isPermissionGranted === "function") {
+      return Boolean(window.AndroidInterface.isPermissionGranted(type));
+    }
+  } catch (err) {
+    console.warn("isPermissionGranted bridge error:", err);
+  }
+  return null;
+};

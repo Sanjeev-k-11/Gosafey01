@@ -43,8 +43,6 @@ const Header = ({ sidebarOpen, setSidebarOpen }) => {
 
   return (
     <>
-      <Toaster position="top-center" />
-      
       {/* FULL WIDTH FIXED CONTAINER */}
       <header className="fixed top-0 left-0 right-0 z-[100] pointer-events-none">
         
