@@ -12,19 +12,29 @@ const firebaseConfig = {
     measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
 };
 
-const app = initializeApp(firebaseConfig);
+const hasValidConfig = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
+
+let app = null;
 let messaging = null;
-isSupported().then((supported) => {
-    if (supported) {
-        messaging = getMessaging(app);
+
+if (hasValidConfig) {
+    try {
+        app = initializeApp(firebaseConfig);
+        isSupported().then((supported) => {
+            if (supported && app) {
+                messaging = getMessaging(app);
+            }
+        }).catch(() => {});
+    } catch (error) {
+        console.warn("Firebase initialization skipped:", error);
     }
-}).catch(() => {});
+}
 
 export { messaging };
 
 export const generateToken = async () => {
     try {
-        if (typeof window === "undefined" || !("Notification" in window)) return null;
+        if (!hasValidConfig || !app || typeof window === "undefined" || !("Notification" in window)) return null;
         const supported = await isSupported();
         if (!supported) return null;
         if (!messaging) messaging = getMessaging(app);
