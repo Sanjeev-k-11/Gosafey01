@@ -6,7 +6,7 @@ import {
   ArrowLeft, User, Car, FileText, Wallet, Landmark, 
   Bell, Shield, Lock, MessageSquareWarning, 
   HelpCircle, ChevronRight, LogOut, Search, X, Zap,
-  RotateCcw, ShieldCheck 
+  RotateCcw, ShieldCheck, Mic 
 } from "lucide-react";
 import toast from 'react-hot-toast';
 
@@ -30,6 +30,7 @@ const SETTINGS_GROUPS = [
   {
     title: "System & Safety",
     items: [
+      { label: "Voice Assistant", icon: <Mic size={20}/>, path: "/driver/voice", isNew: true, desc: "Wake-up & close voice commands" },
       { label: "Notifications", icon: <Bell size={20}/>, path: "/driver/notifications", desc: "Alerts and message settings" },
       { label: "Safety & Emergency", icon: <Shield size={20}/>, path: "/driver/safety", desc: "SOS and emergency contacts" },
       { label: "Security", icon: <Lock size={20}/>, path: "/driver/security", desc: "Password and privacy" },

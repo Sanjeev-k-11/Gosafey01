@@ -6,6 +6,9 @@ import { Bell, Zap } from 'lucide-react';
 
 // Context & Assets
 import { AppContext } from './context/AppContext';
+import { VoiceAssistantProvider } from './context/VoiceAssistantContext';
+import VoiceAssistantOverlay from './component/VoiceAssistantOverlay';
+import VoiceAssistantSettings from './pages/setting/VoiceAssistantSettings';
 import './index.css';
 
 // Components
@@ -373,8 +376,9 @@ useEffect(() => {
     setShowAd(false);
   };
   return (
-
+    <VoiceAssistantProvider>
     <div className="min-h-screen bg-[#FAFAFB] dark:bg-gray-900 transition-colors duration-300">
+      <VoiceAssistantOverlay />
       {!isOnline && (
         <div className="fixed top-0 left-0 right-0 z-[9999] bg-rose-600 text-white text-center py-1.5 text-xs font-bold uppercase tracking-widest shadow-md">
           No Internet Connection — Reconnecting...
@@ -419,6 +423,7 @@ useEffect(() => {
           <Route path='/setting5/safety' element={<SafetyCenter />} />
           <Route path='/setting5/notification' element={<NotificationSettings />} />
           <Route path='/setting5/Preferences' element={<RidePreferences />} />
+          <Route path='/setting5/voice' element={<VoiceAssistantSettings />} />
           <Route path='/privicy' element={<SafetyUserView />} />
           <Route path='/details' element={<AppDetails />} />
 
@@ -478,6 +483,7 @@ useEffect(() => {
           <Route path="/contact-us" element={<ContactUs />} />
           <Route path="/agreement" element={<AgreementPage />} />
           <Route path="/driver/security" element={<Security />} />
+          <Route path="/driver/voice" element={<VoiceAssistantSettings />} />
           <Route path="/driver-history" element={<DriverHistory />} />
 
  
@@ -486,6 +492,7 @@ useEffect(() => {
       </main>
       <MobileNav />
     </div>
+    </VoiceAssistantProvider>
   );
 }
 

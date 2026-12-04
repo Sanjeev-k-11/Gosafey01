@@ -7,7 +7,7 @@ import {
   ShieldCheck, Bell, Lock, HelpCircle, Laptop, 
   ChevronRight, LogOut, Smartphone, Globe, RotateCcw, 
   FileText, Info, Trash2, Search, X, 
-  Wallet, AlertCircle, MessageSquare, Headphones
+  Wallet, AlertCircle, MessageSquare, Headphones, Mic
 } from 'lucide-react';
 
 const Settings = () => {
@@ -37,6 +37,7 @@ const Settings = () => {
     {
       group: "Ride Experience",
       items: [
+        { icon: Mic, label: "Voice Assistant", sub: "voice, wake up, hello do it, mic", path: "/setting5/voice" },
         { icon: Heart, label: "Ride Preferences", sub: "preference, ac, vehicle type", path: "/setting5/Preferences" },
         { icon: Bell, label: "Notifications", sub: "alerts, sms, push", path: "/setting5/notification" },
       ]
